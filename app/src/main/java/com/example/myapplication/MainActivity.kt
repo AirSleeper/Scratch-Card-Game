@@ -9,11 +9,18 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,6 +29,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -56,6 +64,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
@@ -176,6 +185,7 @@ fun ScratchCardGame() {
     var cardData by remember { mutableStateOf<ScratchCardData?>(null) }
     var key by remember { mutableStateOf(0) }
     var isRevealed by remember { mutableStateOf(false) }
+    var showWinEffect by remember { mutableStateOf(false) }
 
     // Achievements stats
     var unlockedAchievements by remember { mutableStateOf(setOf<String>()) }
@@ -210,8 +220,11 @@ fun ScratchCardGame() {
             // 2. Main Game Area
             Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
                 if (cardData != null) {
-                    ScratchCard(isRevealed, key, selectedBrush.size, Modifier.fillMaxHeight().aspectRatio(0.7f, true), { isRevealed = true }) {
-                        ScratchCardContent(cardData!!, t)
+                    ScratchCard(isRevealed, key, selectedBrush.size, Modifier.fillMaxHeight().aspectRatio(0.7f, true), { 
+                        isRevealed = true 
+                        if (cardData!!.totalPrize > 0) showWinEffect = true
+                    }) {
+                        ScratchCardContent(cardData!!, t, isRevealed)
                     }
                 } else {
                     Card(modifier = Modifier.fillMaxHeight().aspectRatio(0.7f, true), colors = CardDefaults.cardColors(containerColor = Color(0xFFE0E0E0)), shape = RoundedCornerShape(16.dp)) {
@@ -249,6 +262,7 @@ fun ScratchCardGame() {
                                 userMoney -= selectedDenomination.value
                                 cardData = generateCard(selectedDenomination)
                                 isRevealed = false
+                                showWinEffect = false
                                 key++
                                 ticketsBoughtCount++
                                 if (ticketsBoughtCount >= 10) unlock("loyal_player")
@@ -265,8 +279,10 @@ fun ScratchCardGame() {
                                 userMoney += prize
                                 cardData = null
                                 isRevealed = false
+                                showWinEffect = false
                             } else {
                                 isRevealed = true
+                                if (cardData!!.totalPrize > 0) showWinEffect = true
                             }
                         }, modifier = Modifier.fillMaxWidth().height(56.dp), shape = RoundedCornerShape(12.dp), colors = ButtonDefaults.buttonColors(containerColor = if (isRevealed) Color(0xFF2E7D32) else Color(0xFFD32F2F))) {
                             Text(if (isRevealed) t.collect else t.reveal, fontSize = 18.sp, fontWeight = FontWeight.Bold)
@@ -277,6 +293,10 @@ fun ScratchCardGame() {
         }
 
         // --- Overlays (Top-most layers) ---
+
+        if (showWinEffect) {
+            WinConfetti()
+        }
 
         // Game Over Overlay
         if (userMoney <= 0 && cardData == null) {
@@ -292,6 +312,59 @@ fun ScratchCardGame() {
         AchievementBanner(currentAchievement, lang, t) { currentAchievement = null }
     }
 }
+
+@Composable
+fun WinConfetti() {
+    val infiniteTransition = rememberInfiniteTransition(label = "confetti")
+    
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val width = maxWidth
+        val height = maxHeight
+        
+        val particles = remember {
+            List(30) {
+                val startX = Random.nextFloat()
+                val delay = Random.nextInt(0, 1500)
+                val duration = Random.nextInt(2500, 4500)
+                val size = Random.nextInt(20, 35)
+                val emoji = listOf("🎊", "🎉", "✨", "💰", "🧧", "⭐").random()
+                ParticleData(startX, delay, duration, size, emoji)
+            }
+        }
+
+        particles.forEach { particle ->
+            val yPos by infiniteTransition.animateFloat(
+                initialValue = -100f,
+                targetValue = height.value + 100f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = particle.duration, delayMillis = particle.delay, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart
+                ),
+                label = "yPos"
+            )
+            
+            val rotation by infiniteTransition.animateFloat(
+                initialValue = 0f,
+                targetValue = 360f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 1500, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart
+                ),
+                label = "rotation"
+            )
+
+            Text(
+                text = particle.emoji,
+                fontSize = particle.size.sp,
+                modifier = Modifier
+                    .offset(x = (particle.startX * width.value).dp, y = yPos.dp)
+                    .graphicsLayer(rotationZ = rotation)
+            )
+        }
+    }
+}
+
+data class ParticleData(val startX: Float, val delay: Int, val duration: Int, val size: Int, val emoji: String)
 
 @Composable
 fun StartScreen(currentLang: Language, onLangChange: (Language) -> Unit, onStart: () -> Unit) {
@@ -445,7 +518,19 @@ fun ScratchCard(isRevealed: Boolean, key: Int, brushSize: Float, modifier: Modif
 }
 
 @Composable
-fun ScratchCardContent(data: ScratchCardData, t: Translatables) {
+fun ScratchCardContent(data: ScratchCardData, t: Translatables, isRevealed: Boolean = false) {
+    val infiniteTransition = rememberInfiniteTransition(label = "prize_pulse")
+    val pulseScale by infiniteTransition.animateFloat(
+        initialValue = 1f,
+        targetValue = 1.2f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(600),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "pulseScale"
+    )
+    val scale = if (isRevealed && data.totalPrize > 0) pulseScale else 1f
+
     Column(modifier = Modifier.fillMaxSize().background(Color(0xFFFFF9C4)).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(text = "${data.denomination.label} ${t.title}", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color(0xFFD32F2F))
         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = Color(0xFFFFD54F), thickness = 2.dp)
@@ -479,7 +564,7 @@ fun ScratchCardContent(data: ScratchCardData, t: Translatables) {
                     Text("x${data.multiplier}", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 }
             }
-            Column(horizontalAlignment = Alignment.End) {
+            Column(horizontalAlignment = Alignment.End, modifier = Modifier.graphicsLayer(scaleX = scale, scaleY = scale)) {
                 Text(t.totalPrize, fontSize = 12.sp, color = Color.Gray)
                 Text(text = if (data.totalPrize > 0) "$${data.totalPrize}" else "$0", fontSize = 24.sp, fontWeight = FontWeight.Black, color = Color(0xFFD32F2F))
             }
